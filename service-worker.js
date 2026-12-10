@@ -1,4 +1,4 @@
-const CACHE_NAME = "sabzi-bill-v2";
+const CACHE_NAME = "sabzi-bill-v3";
 
 const APP_FILES = [
   "./sabzi-bill.html",
