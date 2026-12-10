@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sabzi Bill – Kannada/English Voice Billing</title>
+<meta name="claude:search" content="A voice-driven billing tool for a vegetable shop. The shopkeeper speaks in Kannada, English or a mix, and the page matches items, parses quantities and builds a bill. It looks like a simple mobile point-of-sale screen. Also called a voice POS or speech billing app.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2e7d32">
+<link rel="manifest" href="./manifest.webmanifest">
+<style>
+:root{--bg:#f7f6f1;--fg:#1d2420;--card:#fff;--ac:#2f7d4f;--mu:#6b746e;--bd:#dcdad0;--wa:#b4531a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161a17;--fg:#e8ece9;--card:#212722;--ac:#5fb883;--mu:#9aa59e;--bd:#333b35;--wa:#e8924f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif;max-width:640px;margin:auto;padding:12px}
+h1{font-size:20px;margin:4px 0 10px}.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin:8px 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:8px 12px}
+#mic{width:100%;background:var(--ac);color:#fff;font-size:18px;padding:14px;border:0}#mic.on{background:var(--wa)}
+.row{display:flex;gap:6px;margin:6px 0}.row input{flex:1;min-width:0}.sm{font-size:12px;color:var(--mu)}.warn{color:var(--wa)}
+.chip{margin:4px 4px 0 0;padding:6px 10px}table{width:100%;border-collapse:collapse}td{padding:6px 2px;border-bottom:1px solid var(--bd)}td.r{text-align:right}
+#tot{font-size:22px;font-weight:700;text-align:right}
+.tabs{display:flex;gap:6px}.tabs button{flex:1}.tabs .on{background:var(--ac);color:#fff}.vb{width:100%;background:var(--ac);color:#fff;border:0;padding:12px}.vb.on{background:var(--wa)}[hidden]{display:none!important}
+</style></head><body>
+<h1>🥬 Sabzi Bill <span class="sm" id="net"></span></h1>
+<div class="row"><select id="lang" style="flex:1"><option value="mix">Mixed: ಕನ್ನಡ + English (auto-retry)</option><option value="kn">ಕನ್ನಡ only</option><option value="en">English only</option></select><button id="inst" title="Install on-device voice">⬇ Offline voice</button></div>
+<div class="tabs"><button class="on" data-a="tab" data-t="bill">1 Billing</button><button data-a="tab" data-t="items">2 Items DB</button><button data-a="tab" data-t="rec">3 Records</button></div>
+<div id="heard" class="sm"></div><div id="msg" class="sm"></div>
+<section id="t-bill"><button id="mic" class="vb"></button><div id="live" class="sm"></div>
+<div class="row"><input id="txt" placeholder="Type: ondu kg tomato, half kg ಈರುಳ್ಳಿ"><button id="go">Add</button></div>
+<div id="pend"></div>
+<div class="card"><table id="bill"></table><div id="tot">Billed ₹0.00</div><div class="row"><span class="sm">Paid ₹</span><input id="paidamt" type="number" inputmode="decimal" placeholder="auto"><span id="bgb" class="sm warn"></span></div><div id="notes" class="sm"></div>
+<div class="row"><input id="cust" placeholder="Customer name (needed for credit)"><button id="cmic" class="vb" style="width:auto"></button></div>
+<div class="row"><button id="paid">✔ Paid</button><button id="cred">📒 Credit</button><button id="undo">↩ Undo</button><button id="clr">Clear</button></div></div></section>
+<section id="t-items" hidden><div class="card"><b>Add / edit item</b>
+<button id="imic" class="vb"></button><div class="sm">Say e.g. “tomato ಟೊಮೇಟೊ 40 kg”, then check the fields and Save.</div>
+<div class="row"><input id="in-en" placeholder="English name"><input id="in-kn" placeholder="ಕನ್ನಡ ಹೆಸರು"></div>
+<div class="row"><input id="in-al" placeholder="Other names, comma separated"></div>
+<div class="row"><select id="in-un"><option value="kg">per kg</option><option value="pc">per piece</option></select><input id="in-pr" type="number" inputmode="decimal" placeholder="Price ₹"><button id="isave">Save</button></div></div>
+<div class="card" id="ilist"></div></section>
+<section id="t-rec" hidden>
+<div class="card"><div class="row"><select id="fm"><option value="day">Day</option><option value="month">Month</option><option value="range">From – To</option></select>
+<input type="date" id="fd"><input type="month" id="fmo" hidden><input type="date" id="f1" hidden><input type="date" id="f2" hidden></div>
+<div id="sum"></div><div id="blist"></div><div class="row"><button id="exp">⬇ Backup (JSON)</button></div></div>
+<div class="card"><b>Dues · ಬಾಕಿ</b><button id="lmic" class="vb"></button>
+<div class="row"><input id="ln" placeholder="Name"><input id="la" type="number" inputmode="decimal" placeholder="₹"></div>
+<div class="row"><button id="ladd">+ Due</button><button id="lpay">− Payment</button></div>
+<div class="row"><input id="ltxt" placeholder="Type: Ramesh 200 due / ರಮೇಶ್ 100 paid"><button id="lgo">Go</button></div>
+<div id="dues"></div><details><summary class="sm">Cleared accounts</summary><div id="setl" class="sm"></div></details></div></section>
+<details class="card" id="logd"><summary class="sm">Audit log &amp; self-test</summary><button id="test">Run self-test</button><pre id="log" class="sm" style="white-space:pre-wrap"></pre></details>
+<script>
+"use strict";
+/* ===== M1 Storage: failure-safe persistence ===== */
+const Store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ===== M2 Text normaliser + Kannada transliterator (script unification) ===== */
+const C={'ಕ':'k','ಖ':'kh','ಗ':'g','ಘ':'gh','ಙ':'ng','ಚ':'ch','ಜ':'j','ಝ':'jh','ಞ':'ny','ಟ':'t','ಠ':'th','ಡ':'d','ಢ':'dh','ಣ':'n','ತ':'t','ಥ':'th','ದ':'d','ಧ':'dh','ನ':'n','ಪ':'p','ಫ':'ph','ಬ':'b','ಭ':'bh','ಮ':'m','ಯ':'y','ರ':'r','ಲ':'l','ವ':'v','ಶ':'sh','ಷ':'sh','ಸ':'s','ಹ':'h','ಳ':'l'};
+const V={'ಅ':'a','ಆ':'aa','ಇ':'i','ಈ':'ii','ಉ':'u','ಊ':'uu','ಋ':'ru','ಎ':'e','ಏ':'ee','ಐ':'ai','ಒ':'o','ಓ':'oo','ಔ':'au'};
+const M={'ಾ':'aa','ಿ':'i','ೀ':'ii','ು':'u','ೂ':'uu','ೃ':'ru','ೆ':'e','ೇ':'ee','ೈ':'ai','ೊ':'o','ೋ':'oo','ೌ':'au'};
+function translit(s){let o='',inh=false;for(const ch of s){
+ if(C[ch]){o+=C[ch]+'a';inh=true}
+ else if(M[ch]){if(inh)o=o.slice(0,-1);o+=M[ch];inh=false}
+ else if(ch==='್'){if(inh)o=o.slice(0,-1);inh=false}
+ else if(V[ch]){o+=V[ch];inh=false}
+ else if(ch==='ಂ'){o+='n';inh=false}else if(ch==='ಃ'){o+='h';inh=false}
+ else{o+=ch;inh=false}}return o.replace(/n(?=[pbm])/g,'m')}
+function norm(s){return s.normalize('NFC').toLowerCase().replace(/[\u200c\u200d]/g,'').replace(/₹/g,' rupees ').replace(/[೦-೯]/g,d=>d.charCodeAt(0)-0x0CE6)
+ .replace(/[^\p{L}\p{M}\p{N}.\s]/gu,' ').replace(/(?<!\d)\.|\.(?!\d)/g,'').replace(/(\d)(?=[^\d\s.])/g,'$1 ').replace(/\s+/g,' ').trim()}
+
+/* ===== M3 Phonetic skeleton: collapses spelling/vowel-length/aspiration variants ===== */
+const skel=s=>s.toLowerCase().replace(/aa/g,'a').replace(/ee/g,'i').replace(/oo/g,'u').replace(/ii/g,'i').replace(/uu/g,'u')
+ .replace(/ch/g,'C').replace(/sh/g,'s').replace(/([kgbdtpj])h/g,'$1').replace(/c/g,'k').replace(/C/g,'c')
+ .replace(/w/g,'v').replace(/z/g,'j').replace(/e/g,'i').replace(/o/g,'u').replace(/(.)\1+/g,'$1');
+
+/* ===== M4 Similarity engine: Jaro-Winkler + Levenshtein blend ===== */
+function jw(a,b){if(a===b)return 1;const la=a.length,lb=b.length;if(!la||!lb)return 0;const r=Math.max(0,Math.floor(Math.max(la,lb)/2)-1),ma=[],mb=[];let m=0;
+ for(let i=0;i<la;i++)for(let j=Math.max(0,i-r);j<Math.min(lb,i+r+1);j++)if(!mb[j]&&a[i]===b[j]){ma[i]=mb[j]=true;m++;break}
+ if(!m)return 0;let t=0,k=0;for(let i=0;i<la;i++)if(ma[i]){while(!mb[k])k++;if(a[i]!==b[k])t++;k++}t/=2;
+ const j=(m/la+m/lb+(m-t)/m)/3;let p=0;while(p<4&&a[p]===b[p])p++;return j+p*.1*(1-j)}
+/* weighted edit distance: accent-confusable sounds cost 0.35, vowel indels 0.5, others 1 */
+const CF=new Set('td kg pb sc vb nm lr jc yi au ai ui'.split(' ').flatMap(p=>[p,p[1]+p[0]]));
+function wlev(a,b){const ind=c=>'aiu'.includes(c)?.5:1,sb=(x,y)=>x===y?0:CF.has(x+y)?.35:1;
+ let p=[0];for(let j=1;j<=b.length;j++)p[j]=p[j-1]+ind(b[j-1]);
+ for(let i=1;i<=a.length;i++){const c=[p[0]+ind(a[i-1])];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+ind(a[i-1]),c[j-1]+ind(b[j-1]),p[j-1]+sb(a[i-1],b[j-1]));p=c}return p[b.length]}
+const bg=x=>{const o=new Set();for(let i=0;i<x.length-1;i++)o.add(x.slice(i,i+2));return o};
+const dice=(a,b)=>{const x=bg(a),y=bg(b);if(!x.size||!y.size)return a===b?1:0;let n=0;x.forEach(g=>y.has(g)&&n++);return 2*n/(x.size+y.size)};
+const sim=(a,b)=>.4*jw(a,b)+.4*Math.max(0,1-wlev(a,b)/Math.max(a.length,b.length,1))+.2*dice(a,b);
+
+/* ===== M5 Catalogue (prices in paise: per kg or per piece) ===== */
+const DEF=[["tomato","ಟೊಮೇಟೊ","kg",40,["ಟೊಮ್ಯಾಟೊ","tamatar"]],["onion","ಈರುಳ್ಳಿ","kg",35,["eerulli","erulli"]],["potato","ಆಲೂಗಡ್ಡೆ","kg",30,["alugadde","aloo"]],
+["carrot","ಗಜ್ಜರಿ","kg",60,["gajjari"]],["beans","ಬೀನ್ಸ್","kg",80,[]],["brinjal","ಬದನೆಕಾಯಿ","kg",50,["badanekayi","eggplant"]],["cabbage","ಎಲೆಕೋಸು","kg",30,["elekosu"]],
+["cauliflower","ಹೂಕೋಸು","kg",45,["hukosu","gobi"]],["green chilli","ಹಸಿಮೆಣಸಿನಕಾಯಿ","kg",80,["menasinakayi"]],["ladies finger","ಬೆಂಡೆಕಾಯಿ","kg",60,["bendekayi","okra","bhindi"]],
+["cucumber","ಸೌತೆಕಾಯಿ","kg",40,["sautekayi"]],["beetroot","ಬೀಟ್ರೂಟ್","kg",50,[]],["garlic","ಬೆಳ್ಳುಳ್ಳಿ","kg",200,["belluli"]],
+["coriander","ಕೊತ್ತಂಬರಿ","pc",10,["kothambari"]],["coconut","ತೆಂಗಿನಕಾಯಿ","pc",30,["tenginakayi","nariyal"]],["lemon","ನಿಂಬೆಹಣ್ಣು","pc",5,["nimbe","ನಿಂಬೆ","nimbehannu"]]]
+;
+let ITEMS=[];
+function buildItems(){ITEMS=S.cat.map(c=>{const keys=[c.en,c.kn,...(c.al||[])].filter(Boolean).map(a=>({k:skel(translit(norm(a))).replace(/ /g,''),s:/[\u0C80-\u0CFF]/.test(a)?'kn':'en'}));
+ (S.learn[c.id]||[]).forEach(k=>keys.push({k,s:'en'}));return{id:c.id,en:c.en,kn:c.kn||'',unit:c.unit,paise:Math.round(c.rs*100),keys}})}
+
+/* ===== M6 Quantity lexicon (Kannada + English number words, fractions, units) ===== */
+const W=o=>{const m=Object.create(null);for(const[k,v]of Object.entries(o))for(const w of k.split(' '))m[skel(w)]=v;return m};
+const NUMO={},KU='ondu eradu mooru nalku aidu aaru elu entu ombattu'.split(' ');
+KU.forEach((w,i)=>NUMO[w]=i+1);
+'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ').forEach((w,i)=>NUMO[w]=i+1);
+'hattu hannondu hanneradu hadimooru hadinalku hadinaidu hadinaaru hadinelu hadinentu handombattu'.split(' ').forEach((w,i)=>NUMO[w]=10+i);
+'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((w,i)=>NUMO[w]=20+10*i);
+/* Kannada 20–99: tens stem + optional joining vowel + unit (ippattu, ippattaidu = 25 …) */
+for(const[st,v]of Object.entries({ippatt:20,muvatt:30,nalavatt:40,aivatt:50,aravatt:60,eppatt:70,embatt:80,tombatt:90})){NUMO[st+'u']=v;KU.forEach((u,i)=>['','a','u'].forEach(j=>NUMO[st+j+u]=v+i+1))}
+Object.assign(NUMO,{ek:1,yeradu:2,arda:.5,ardha:.5,half:.5,kaalu:.25,quarter:.25,mukkaalu:.75,innuru:200,munnuru:300,nalnuru:400,ainuru:500,aranuru:600,elunuru:700,entunuru:800,ombainuru:900});
+KU.slice(0,5).forEach((u,i)=>['uvare','oovare'].forEach(j=>NUMO[u+j]=i+1.5));
+/* exact-form lookup first (keeps ippattu=20 apart from eppattu=70); skeleton lookup only where unambiguous */
+const nk=x=>x.toLowerCase().replace(/aa/g,'a').replace(/ee/g,'e').replace(/oo/g,'o').replace(/ii/g,'i').replace(/uu/g,'u').replace(/(.)\1+/g,'$1');
+const NUMX=Object.create(null),NUM=Object.create(null),AMB=new Set();
+for(const[k,v]of Object.entries(NUMO)){NUMX[nk(k)]=v;const q=skel(k);if(NUM[q]!==undefined&&NUM[q]!==v)AMB.add(q);NUM[q]=v}AMB.forEach(q=>delete NUM[q]);
+const UNIT=W({'kg kilo kilogram keji kiji kejige kilage':{k:'w',m:1000},'gram grams gm g gran graam':{k:'w',m:1},'piece pieces pis nos':{k:'p',m:1},'dozen dajan':{k:'p',m:12}});
+const MUL=W({'hundred nuru':100,'thousand savira':1000}),RS=W({'rupees rupee rupayi rupaayi rs rupai':1}),RATE=W({'rate reet bele price':1}),PER=W({'per prati each':1});
+const ADD=W({'more add also extra innu matte another again':1}),DEL=W({'remove cancel delete':1,'beda beeda vendam':-1});
+const BG=W({'discount reduce less bargain kammi kadime costly expensive jasti dubari concession':1}),TOT=W({'total ottu altogether together final':1});
+function ledgerParse(text){const tk=toks(text);let v=0,type='due',nm=[],i=0;
+ while(i<tk.length){const t=tk[i];if(t.n!=null||t.m){const r=readNum(tk,i);v+=r.v;i=r.end;continue}
+  if(t.pay)type='pay';else if(t.due)type='due';else if(!t.rs&&!t.u)nm.push(t.raw);i++}
+ return{name:nm.join(' '),type,amt:Math.round(v*100)}}
+const PAY=W({'paid pay clear cleared kotta kotte kottaru jama returned':1}),DUE=W({'due baki balance udhar udhaari saala credit':1});
+/* additive number reader: 20+5, 200+50+5, 2×100, digits; merges only when the next word fits the lower place value */
+const place=v=>{let p=1;while(v%(p*10)===0&&p<1e6)p*=10;return p};
+function readNum(tk,i){let acc=0,cur=null,j=i;
+ while(j<tk.length){const t=tk[j];
+  if(t.n!=null){if(cur!=null){if(t.dg||tk[j-1].dg||!(Number.isInteger(cur)&&cur>=20&&Number.isInteger(t.n)&&t.n>0&&t.n<place(cur)))break;cur+=t.n}else cur=t.n;j++}
+  else if(t.m){cur=(cur==null?1:cur)*t.m;acc+=cur;cur=null;j++}else break}
+ return{v:acc+(cur||0),end:j}}
+/* ===== M7 State, prior and ranker ===== */
+const arr=k=>{const v=Store.get(k,[]);return Array.isArray(v)?v:[]},obj=k=>{const v=Store.get(k,{});return v&&typeof v==='object'&&!Array.isArray(v)?v:{}};
+const S={bill:arr('bill'),freq:obj('freq'),log:arr('log'),cat:arr('cat'),bills:arr('bills'),dues:obj('dues'),settled:arr('settled'),learn:obj('learn'),conv:arr('conv'),auto:obj('auto'),notes:[],excl:[],paidMan:null,undo:[],pend:[]};
+if(!S.cat.length)S.cat=DEF.map(([en,kn,unit,rs,al])=>({id:en,en,kn,unit,rs,al}));
+buildItems();
+const save=()=>{if(!['bill','freq','log','cat','bills','dues','settled','learn','conv','auto'].map(k=>Store.set(k,S[k])).every(Boolean))say('⚠ Storage full/blocked – export a backup!',1)};
+/* posterior P(item|heard) = softmax(score/T), T=0.06 */
+function rank(key){const mf=Math.max(0,...Object.values(S.freq)),md=$('#lang').value;
+ const r=ITEMS.map(it=>{const s=Math.max(...it.keys.map(o=>sim(key,o.k)*(md==='mix'||md===o.s?1:.96)));const p=(1+(S.freq[it.id]||0))/(1+mf);return{item:it,sim:s,score:s*(.92+.08*p)}}).sort((a,b)=>b.score-a.score);
+ if(!r.length)return[{item:{id:'-',en:'?',kn:'',unit:'kg',paise:0,keys:[]},sim:0,score:0,p:0}];
+ const T=.06,z=r.reduce((t,x)=>t+Math.exp((x.score-r[0].score)/T),0);r.forEach(x=>x.p=Math.exp((x.score-r[0].score)/T)/z);return r}
+
+/* ===== M8 Conversation analyser: tokens → events (item/qty/price/keyword/bargain) → pairing → self-correcting reduction ===== */
+function toks(text){return norm(text).split(' ').filter(Boolean).map(raw=>{const key=skel(translit(raw)),t={raw,key};
+ if(/^\d+(\.\d+)?$/.test(raw)){t.n=+raw;t.dg=1}else if(NUMX[nk(translit(raw))]!==undefined)t.n=NUMX[nk(translit(raw))];else if(NUM[key]!==undefined)t.n=NUM[key];else if(MUL[key])t.m=MUL[key];else if(UNIT[key])t.u=UNIT[key];
+ else if(RS[key])t.rs=1;else if(RATE[key])t.rate=1;else if(PER[key])t.per=1;else if(ADD[key])t.kw='add';else if(DEL[key]){t.kw='del';t.pref=DEL[key]}
+ else if(BG[key])t.bg=1;else if(TOT[key])t.tot=1;else if(PAY[key])t.pay=1;else if(DUE[key])t.due=1;return t})}
+const isW=t=>!(t.n!=null||t.m||t.u||t.rs||t.rate||t.per||t.kw||t.bg||t.tot||t.sep);
+function analyse(segs){
+ const tk=[];segs.forEach((x,i)=>{if(i)tk.push({sep:1});tk.push(...toks(x))});
+ const ev=[],near=(k,f)=>{for(let d=1;d<=3;d++){const t=tk[k-d];if(t&&f(t))return true}return false};let i=0,bg=false;
+ while(i<tk.length){const t=tk[i];
+  if(t.kw){ev.push({y:'k',kw:t.kw,pref:t.pref||1});i++;continue}
+  if(t.bg){bg=true;ev.push({y:'b'});i++;continue}
+  if(t.n!=null||t.m){const st=i,r=readNum(tk,i),pv=tk[st-1],tot=near(st,x=>x.tot);let j=r.end;const nx=tk[j],a=(per,k)=>{ev.push({y:'a',v:Math.round(r.v*100),per,tot,bg});i=k};
+   if(nx&&nx.rs){j++;let per=false;if(tk[j]&&tk[j].per){per=true;j++;if(tk[j]&&tk[j].u)j++}a(per,j);continue}
+   if(nx&&nx.per){j++;if(tk[j]&&tk[j].u)j++;a(true,j);continue}
+   if(nx&&nx.u){nx.cons=1;ev.push({y:'q',n:r.v,u:nx.u});i=j+1;continue}
+   if(pv&&(pv.rs||pv.rate||(pv.u&&!pv.cons))){a(!!(pv.rate||pv.u),j);continue}
+   ev.push({y:'q',n:r.v,u:null});i=j;continue}
+  if(!isW(t)){i++;continue}
+  let best=null;
+  for(let n=Math.min(3,tk.length-i);n>=1;n--){const sp=tk.slice(i,i+n);if(!sp.every(isW))continue;const kj=sp.map(x=>x.key).join(''),r=rank(kj);r.key=kj;const sc=r[0].sim+.01*n;if(!best||sc>best.s)best={s:sc,n,r}}
+  if(best&&best.r[0].sim>=.74){ev.push({y:'i',r:best.r});i+=best.n}else i++}
+ /* pairing: greedy state machine handles "ondu kg tomato" and "tomato ondu kg"; amounts → price (follows item) or total (bargain) */
+ const men=[],totals=[];let pi=null,li=null,pq=null,pp=null;
+ ev.forEach((e,idx)=>{e.idx=idx;
+  if(e.y==='i'){const m={ranked:e.r,q:null,price:null,kw:null,idx};if(pq){m.q=pq;pq=null}if(pp){m.price=pp;pp=null}men.push(m);li=m;pi=m.q?null:m}
+  else if(e.y==='q'){if(pi){pi.q=e;pi=null}else pq=e}
+  else if(e.y==='a'){const pv=ev[idx-1],isT=e.tot||(e.bg&&!e.per&&!(pv&&(pv.y==='i'||pv.y==='q')));if(isT)totals.push(e.v);else if(li)li.price=e;else pp=e}});
+ ev.forEach(e=>{if(e.y!=='k')return;const nx=men.find(m=>m.idx>e.idx),pv=[...men].reverse().find(m=>m.idx<e.idx);const m=e.kw==='add'?(nx||pv):(e.pref<0?(pv||nx):(nx||pv));if(m)m.kw=e.kw});
+ /* reduction: one record per item; latest quantity & latest price win; "more/add" accumulates; "beda/remove" deletes */
+ const R=new Map(),notes=[];
+ for(const m of men){const top=m.ranked[0],it=top.item;let st=R.get(it.id);
+  if(!st){st={it,ranked:m.ranked,best:top.score,q:null,price:null,f:[],last:null,del:false};R.set(it.id,st)}
+  if(top.score>st.best){st.best=top.score;st.ranked=m.ranked}
+  if(m.kw==='del'){st.del=true;st.q=null;notes.push('Removed '+it.en);continue}
+  st.del=false;
+  if(m.q){const v=toQty(it,m.q.n,m.q.u);st.last=m.q;st.f=v.f.slice();
+   if(m.kw==='add'&&st.q!=null){st.q+=v.q;notes.push('Added more '+it.en)}
+   else{if(st.q!=null)notes.push(st.q!==v.q?'Updated '+it.en+' → '+fq(v.k,v.q):'Repeat ignored: '+it.en);st.q=v.q}}
+  else if(st.q==null){const v=toQty(it,null,null);st.q=v.q;st.f=v.f.slice()}
+  if(m.price&&m.price.v>0&&m.price.v<=1e7)st.price=m.price.v}
+ const lines=[...R.values()].filter(x=>!x.del&&x.q>0);
+ lines.forEach(x=>{x.k=x.it.unit==='kg'?'w':'p';if(x.price&&(x.price>4*x.it.paise||x.price<x.it.paise/4))x.f.push('Unusual price ₹'+x.price/100)});
+ const lt=totals.length?totals[totals.length-1]:null;
+ return{lines,notes,paid:lt,bargain:bg||lt!=null,score:lines.reduce((t,x)=>t+x.ranked[0].score,0)}}
+
+/* ===== M9 Quantity normaliser + sanity guard (grams or pieces, integers only) ===== */
+function toQty(it,n,u){const f=[],k=it.unit==='kg'?'w':'p';let q;
+ if(n==null){q=k==='w'?1000:1;f.push('Quantity not heard – assumed 1')}
+ else if(u){if(u.k!==k){f.push('Unit doesn’t suit '+it.en);q=k==='w'?n*1000:n}else q=n*u.m}
+ else q=k==='w'?(n>=50?n:n*1000):n;
+ q=Math.round(q);if(q<=0)f.push('Zero quantity');if((k==='w'&&q>25000)||(k==='p'&&q>60))f.push('Unusually large');return{k,q,f}}
+
+/* ===== M10 Billing core: integer paise, per-bill price override, undo ===== */
+const amt=l=>Math.round(l.q*l.paise/(l.k==='w'?1000:1));
+const inr=p=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(p/100);
+const fq=(k,q)=>k==='w'?(q>=1000?q/1000+' kg':q+' g'):q+' pc';
+const snap=()=>{S.undo.push(JSON.stringify({b:S.bill,c:S.conv}));if(S.undo.length>20)S.undo.shift()};
+function setLine(it,q,price,src){const L={id:it.id,en:it.en,kn:it.kn,k:q.k,q:q.q,paise:price||it.paise,db:it.paise,ovr:!!price&&price!==it.paise,src},e=S.bill.find(l=>l.id===it.id);if(e)Object.assign(e,L);else S.bill.push(L)}
+
+/* ===== M11 Commit: re-analyse the WHOLE conversation, confidence-gate, bargaining/paid amount ===== */
+function payable(){const billed=S.bill.reduce((t,l)=>t+amt(l),0),au=S.auto||{};const paid=S.paidMan!=null?S.paidMan:(au.paid!=null&&au.paid<billed?au.paid:billed);return{billed,paid}}
+function commit(){const a=analyse(S.conv);snap();S.bill=S.bill.filter(l=>l.src!=='c');S.pend=[];
+ for(const st of a.lines){if(S.excl.includes(st.it.id)||S.bill.some(l=>l.id===st.it.id))continue;const top=st.ranked[0];
+  if(top.score>=.88&&top.p>=.55&&!st.f.length)setLine(st.it,{k:st.k,q:st.q},st.price,'c');else S.pend.push({heard:S.conv.slice(-3).join(' / '),ranked:st.ranked,st})}
+ S.auto={paid:a.paid,bargain:a.bargain};S.notes=a.notes;S.paidMan=null;$('#paidamt').value='';
+ S.log.unshift({t:new Date().toISOString(),lang:$('#lang').value,alts:[S.conv.join(' / ')],added:a.lines.map(x=>x.it.en)});S.log.length=Math.min(S.log.length,50);
+ say(a.lines.length?'Conversation analysed: '+a.lines.length+' item(s).':'No item recognised. Try again or type.',!a.lines.length);save();render()}
+
+/* ===== M12 Speech engine: reusable start/stop controller (n-best, on-device when offline, watchdog, Mixed retry) ===== */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const ERR={'not-allowed':'Microphone permission denied.','no-speech':'Nothing heard – try again.','audio-capture':'No microphone found.','network':'Speech service unreachable – type instead, or install offline voice.','language-not-supported':'Offline voice for this language isn’t installed – type instead.'};
+let cur=null;
+function Voice(btn,cb){let rec=null,on=false,wd;const stop=()=>{try{rec&&rec.stop()}catch(e){}};
+ const ui=()=>{btn.textContent=on?'⏹ Stop':'🎤 Start';btn.classList.toggle('on',on)};
+ function start(lang,retry){let ok=false;
+  try{rec=new SR();rec.lang=lang;rec.maxAlternatives=5;rec.interimResults=true;if('processLocally' in rec)rec.processLocally=!navigator.onLine;
+   rec.onstart=()=>{on=true;ui()};
+   rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal){try{ok=cb(Array.from(r).map(a=>a.transcript))!==false}catch(x){say('Error: '+x.message,1)}if(ok)retry=false}else $('#heard').textContent=r[0].transcript};
+   rec.onerror=e=>say(ERR[e.error]||'Mic error: '+e.error,1);
+   rec.onend=()=>{on=false;clearTimeout(wd);ui();if(retry&&!ok&&lang==='kn-IN'){say('Retrying in English…');setTimeout(()=>start('en-IN',false),250)}};
+   rec.start();wd=setTimeout(stop,15000)}catch(e){say('Could not start microphone.',1)}}
+ btn.onclick=()=>{if(!SR){say('Speech input not supported here – use Chrome, or type.',1);return}
+  if(on){stop();return}if(cur&&cur!==stop)cur();cur=stop;const md=$('#lang').value;start(md==='en'?'en-IN':'kn-IN',md==='mix')};ui()}
+
+/* ===== M12b Continuous conversation capture: live parallel analysis, 4 s silence ends it, whole transcript re-analysed ===== */
+function ConvVoice(btn){let rec=null,on=false,tm,idle,base=[],inst=[],live='',lang='kn-IN',sw=false,rs=0,got=false;
+ const ui=()=>{btn.textContent=on?'⏹ Stop (auto-ends after 4 s silence)':'🎤 Start conversation';btn.classList.toggle('on',on)};
+ const stopRec=()=>{try{rec&&rec.stop()}catch(e){}},bump=ms=>{clearTimeout(tm);tm=setTimeout(end,ms)};
+ function show(){const a=analyse(S.conv.concat(base.concat(inst).map(x=>x[0]),live?[live]:[]));
+  $('#live').textContent='Live: '+(a.lines.map(x=>x.it.en+' '+fq(x.k,x.q)+(x.price?' @₹'+x.price/100:'')).join(' · ')||'listening…')+(a.bargain?' · bargaining':'')}
+ function end(){if(!on)return;on=false;clearTimeout(tm);clearTimeout(idle);stopRec();ui();
+  const f=base.concat(inst);if(live)f.push([live]);base=[];inst=[];live='';$('#live').textContent='';
+  f.forEach(alts=>{let b=alts[0],bs=-1;for(const x of alts){const sc=analyse([x]).score;if(sc>bs){bs=sc;b=x}}S.conv.push(b)});
+  if(f.length)commit();else say('Nothing heard.',1)}
+ const idleF=()=>{if(got)return;if($('#lang').value==='mix'&&lang==='kn-IN'&&!sw){sw=true;lang='en-IN';say('No speech – trying English…');stopRec();idle=setTimeout(idleF,10000)}else end()};
+ function go(){try{rec=new SR();rec.lang=lang;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=5;if('processLocally' in rec)rec.processLocally=!navigator.onLine;
+  rec.onresult=e=>{got=true;clearTimeout(idle);inst=[];live='';let fo=true;for(let k=0;k<e.results.length;k++){const r=e.results[k];if(r.isFinal)inst.push(Array.from(r).map(a=>a.transcript));else{live=r[0].transcript;fo=false}}show();bump(fo?3000:4000)};
+  rec.onspeechstart=()=>bump(4000);
+  rec.onerror=e=>{if(e.error==='no-speech'||e.error==='aborted')return;say(ERR[e.error]||'Mic error: '+e.error,1);end()};
+  rec.onend=()=>{if(!on)return;base=base.concat(inst);inst=[];if(live){base.push([live]);live=''}if(++rs>40){end();return}setTimeout(()=>{if(on)go()},150)};
+  rec.start()}catch(e){say('Could not start microphone.',1);on=false;ui()}}
+ btn.onclick=()=>{if(!SR){say('Speech input not supported – use Chrome, or type.',1);return}
+  if(on){end();return}if(cur&&cur!==end)cur();cur=end;const md=$('#lang').value;lang=md==='en'?'en-IN':'kn-IN';sw=false;got=false;rs=0;base=[];inst=[];live='';on=true;ui();idle=setTimeout(idleF,10000);go()};ui()}
+
+/* ===== M13 Ledger (dues): accent-tolerant name match, voice grammar, auto-clear on zero ===== */
+const kk=n=>skel(translit(norm(n))).replace(/ /g,'');
+function ledgerParse(text){const tk=toks(text);let v=0,type='due',nm=[],i=0;
+ while(i<tk.length){const t=tk[i];if(t.n!=null||t.m){const r=readNum(tk,i);v+=r.v;i=r.end;continue}
+  if(t.pay)type='pay';else if(t.due)type='due';else if(!t.rs&&!t.u)nm.push(t.raw);i++}
+ return{name:nm.join(' '),type,amt:Math.round(v*100)}}
+const balance=n=>(S.dues[n]||[]).reduce((t,e)=>t+(e.type==='due'?e.amt:-e.amt),0);
+function findPerson(name){const k=kk(name);let b=null;for(const n of Object.keys(S.dues)){const v=sim(k,kk(n));if(!b||v>b.v)b={n,v}}return b&&b.v>=.82?b.n:null}
+function ledgerCommit(name,type,amt,note,billId){name=(name||'').trim();if(!name||!(amt>0)){say('Need a name and an amount.',1);return false}
+ const key=findPerson(name)||name;if(type==='pay'&&!S.dues[key]){say('No dues found for '+name,1);return false}
+ (S.dues[key]=S.dues[key]||[]).push({ts:new Date().toISOString(),type,amt,note:note||'',billId:billId||null});
+ let m=(type==='due'?'Due added: ':'Payment: ')+key+' '+inr(amt);
+ if(balance(key)<=0){S.settled.unshift({name:key,clearedAt:new Date().toISOString(),entries:S.dues[key]});delete S.dues[key];m+=' – account cleared ✔'}
+ save();render();say(m);return true}
+function ledgerVoice(alts){for(const a of alts){const p=ledgerParse(a);if(p.name&&p.amt>0){$('#heard').textContent='Heard: '+a;return ledgerCommit(p.name,p.type,p.amt,'Voice entry')}}say('Say: name, amount, due/paid.',1);return false}
+
+/* ===== M14 Bill finalisation (atomic: bill + ledger saved together) ===== */
+function finalize(credit){if(!S.bill.length){say('Bill is empty.',1);return}
+ if(S.pend.length){say('Resolve pending items first.',1);return}
+ const name=$('#cust').value.trim();if(credit&&!name){say('Enter customer name for credit.',1);return}
+ const pay=payable();if(credit&&!(pay.paid>0)){say('Paid amount must be above 0 for credit.',1);return}
+ const b={id:Date.now(),ts:new Date().toISOString(),name,credit,total:pay.billed,paid:pay.paid,bargain:pay.paid<pay.billed,lines:S.bill.map(l=>({en:l.en,kn:l.kn,k:l.k,q:l.q,a:amt(l),p:l.paise,ovr:!!l.ovr}))};
+ S.bills.push(b);S.bill.forEach(l=>S.freq[l.id]=(S.freq[l.id]||0)+1);S.bill=[];S.undo=[];S.conv=[];S.auto={};S.notes=[];S.excl=[];S.pend=[];S.paidMan=null;$('#cust').value='';$('#paidamt').value='';
+ if(credit)ledgerCommit(name,'due',pay.paid,'Bill #'+String(b.id).slice(-5),b.id);else{save();render();say('Bill saved. Paid '+inr(pay.paid)+(b.bargain?' (billed '+inr(pay.billed)+')':''))}}
+
+/* ===== M15 Item database: add/edit by voice or typing; learned accent aliases ===== */
+function itemVoice(alts){const kn=[],en=[];let pr=null,un=null;
+ for(const raw of norm(alts[0]).split(' ').filter(Boolean)){const k=skel(translit(raw));
+  if(/^\d+(\.\d+)?$/.test(raw))pr=+raw;else if(UNIT[k])un=UNIT[k].k==='w'?'kg':'pc';else if(RS[k]){}else if(/[\u0C80-\u0CFF]/.test(raw))kn.push(raw);else en.push(raw)}
+ if(kn.length)$('#in-kn').value=kn.join(' ');if(en.length)$('#in-en').value=en.join(' ');if(pr!=null)$('#in-pr').value=pr;if(un)$('#in-un').value=un;
+ if(!kn.length&&!en.length&&pr==null)return false}
+let armed=-1;
+
+/* ===== M16 UI, records filters, events ===== */
+const ymd=d=>{const z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())};
+function say(m,w){const e=$('#msg');e.textContent=m;e.className='sm'+(w?' warn':'')}
+function render(){
+ $('#pend').innerHTML=S.pend.map((p,i)=>`<div class="card"><b>${esc(p.heard)}</b><div class="sm warn">${p.st.f.map(esc).join(' · ')||'Please confirm item'}</div>`+
+  p.ranked.slice(0,3).map(r=>`<button class="chip" data-a="acc" data-i="${i}" data-id="${esc(r.item.id)}">${esc(r.item.en)} ${esc(r.item.kn)} ${Math.round(r.p*100)}%</button>`).join('')+`<button class="chip" data-a="rej" data-i="${i}">✕</button></div>`).join('');
+ $('#bill').innerHTML=S.bill.map((l,i)=>`<tr><td>${esc(l.en)}<div class="sm">${esc(l.kn)} · @${inr(l.paise)}${l.ovr?' ✎ this bill only':''}</div></td><td><button data-a="dn" data-i="${i}">−</button> ${fq(l.k,l.q)} <button data-a="up" data-i="${i}">+</button></td><td class="r">${inr(amt(l))}</td><td><button data-a="del" data-i="${i}">✕</button></td></tr>`).join('')||'<tr><td class="sm">No items yet</td></tr>';
+ {const p=payable(),au=S.auto||{};$('#tot').textContent='Billed '+inr(p.billed);$('#paidamt').placeholder=(p.paid/100).toFixed(2);$('#bgb').textContent=p.paid<p.billed?'Bargain −'+inr(p.billed-p.paid):(au.bargain&&au.paid==null?'Bargaining heard – enter paid amount':'');$('#notes').textContent=(S.notes||[]).join(' · ')}
+ $('#ilist').innerHTML=S.cat.map((c,i)=>`<div class="row sm" style="align-items:center"><span style="flex:1">${esc(c.en)} ${esc(c.kn)} · ₹${c.rs}/${c.unit}</span><button data-a="ied" data-i="${i}">✎</button><button data-a="idel" data-i="${i}">✕</button></div>`).join('')||'<div class="sm">No items – add one above.</div>';
+ $('#log').textContent=S.log.slice(0,8).map(l=>l.t.slice(11,19)+' '+l.lang+' '+JSON.stringify(l.alts[0])+' → '+(l.added.join(',')||'pending')).join('\n');
+ const m=$('#fm').value;$('#fd').hidden=m!=='day';$('#fmo').hidden=m!=='month';$('#f1').hidden=$('#f2').hidden=m!=='range';
+ const fd=$('#fd').value,fo=$('#fmo').value,a=$('#f1').value,z=$('#f2').value;
+ const L=S.bills.filter(b=>{const d=ymd(new Date(b.ts));return m==='day'?d===fd:m==='month'?d.slice(0,7)===fo:(!a||d>=a)&&(!z||d<=z)}).sort((x,y)=>y.id-x.id);
+ const pd=b=>b.paid!=null?b.paid:b.total,tot=L.reduce((t,b)=>t+b.total,0),ern=L.reduce((t,b)=>t+pd(b),0),cr=L.filter(b=>b.credit).reduce((t,b)=>t+pd(b),0);
+ $('#sum').innerHTML=`<b>${L.length}</b> bills · Billed ${inr(tot)} · Earnings (paid) <b>${inr(ern)}</b> · Bargain loss ${inr(tot-ern)} · On credit ${inr(cr)}`;
+ $('#blist').innerHTML=L.map(b=>`<div class="sm" style="padding:4px 0;border-bottom:1px solid var(--bd)">${new Date(b.ts).toLocaleString('en-IN')} · ${b.paid!=null&&b.paid<b.total?inr(b.total)+' → <b>'+inr(b.paid)+'</b> (bargain)':'<b>'+inr(b.total)+'</b>'} ${b.credit?'<span class="warn">CREDIT '+esc(b.name)+'</span>':''}<br>${b.lines.map(l=>esc(l.en)+' '+fq(l.k,l.q)+(l.ovr?' @₹'+l.p/100:'')).join(', ')}</div>`).join('');
+ $('#dues').innerHTML=Object.keys(S.dues).map(n=>`<div class="card"><b>${esc(n)}</b> – due <b>${inr(balance(n))}</b> <button data-a="settle" data-n="${esc(n)}">Settle</button><details><summary class="sm">${S.dues[n].length} entries</summary>${S.dues[n].map(e=>`<div class="sm">${new Date(e.ts).toLocaleDateString('en-IN')} ${e.type==='due'?'+':'−'}${inr(e.amt)} ${esc(e.note)}</div>`).join('')}</details></div>`).join('')||'<div class="sm">No pending dues</div>';
+ $('#setl').innerHTML=S.settled.map(x=>esc(x.name)+' – cleared '+new Date(x.clearedAt).toLocaleDateString('en-IN')).join('<br>')||'None'}
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.dataset.i,a=b.dataset.a;
+ if(a==='tab'){for(const t of['bill','items','rec'])$('#t-'+t).hidden=t!==b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));render();return}
+ if(a==='acc'){const p=S.pend[i],it=ITEMS.find(x=>x.id===b.dataset.id);if(!p||!it)return;snap();{const st=p.st;setLine(it,it.unit===st.it.unit?{k:st.k,q:st.q}:toQty(it,st.last&&st.last.n,st.last&&st.last.u),st.price,'m')}const k=p.ranked.key;
+  if(k&&!it.keys.some(o=>o.k===k)){it.keys.push({k,s:'en'});S.learn[it.id]=((S.learn[it.id]||[]).concat(k)).slice(-20)}S.pend.splice(i,1)}
+ else if(a==='rej')S.pend.splice(i,1);
+ else if(a==='settle'){ledgerCommit(b.dataset.n,'pay',balance(b.dataset.n),'Settled in full');return}
+ else if(a==='ied'){const c=S.cat[i];$('#in-en').value=c.en;$('#in-kn').value=c.kn;$('#in-al').value=(c.al||[]).join(', ');$('#in-un').value=c.unit;$('#in-pr').value=c.rs;return}
+ else if(a==='idel'){if(armed===i){delete S.learn[S.cat[i].id];S.cat.splice(i,1);armed=-1;buildItems()}else{armed=i;say('Tap ✕ again to delete.',1);return}}
+ else{snap();const l=S.bill[i],st=l.k==='w'?250:1;l.src='m';if(a==='up')l.q+=st;if(a==='dn')l.q-=st;if(a==='del'||l.q<=0){S.excl.push(l.id);S.bill.splice(i,1)}}
+ save();render()});
+const net=()=>{$('#net').textContent=navigator.onLine?'● online':'○ offline – local mode'};addEventListener('online',net);addEventListener('offline',net);
+window.onerror=m=>{say('Error: '+m,1)};
+ConvVoice($('#mic'));$('#paidamt').onchange=()=>{const v=$('#paidamt').value;S.paidMan=v===''?null:Math.max(0,Math.round(+v*100));render()};Voice($('#cmic'),a=>{$('#cust').value=a[0]});Voice($('#imic'),itemVoice);Voice($('#lmic'),ledgerVoice);
+$('#go').onclick=()=>{const v=$('#txt').value.trim();if(v){S.conv.push(v);$('#txt').value='';commit()}};$('#txt').onkeydown=e=>{if(e.key==='Enter')$('#go').click()};
+$('#lgo').onclick=()=>{const v=$('#ltxt').value.trim();if(v&&ledgerVoice([v])!==false)$('#ltxt').value=''};
+$('#ladd').onclick=()=>ledgerCommit($('#ln').value,'due',Math.round(+$('#la').value*100));$('#lpay').onclick=()=>ledgerCommit($('#ln').value,'pay',Math.round(+$('#la').value*100));
+$('#paid').onclick=()=>finalize(false);$('#cred').onclick=()=>finalize(true);
+$('#undo').onclick=()=>{const x=S.undo.pop();if(x){const o=JSON.parse(x);S.bill=o.b;S.conv=o.c;S.pend=[];save();render()}};
+$('#clr').onclick=()=>{if($('#clr').dataset.sure){snap();S.bill=[];S.pend=[];S.conv=[];S.auto={};S.notes=[];S.excl=[];delete $('#clr').dataset.sure;$('#clr').textContent='Clear';save();render()}else{$('#clr').dataset.sure=1;$('#clr').textContent='Tap again'}};
+$('#isave').onclick=()=>{const en=$('#in-en').value.trim(),kn=$('#in-kn').value.trim(),rs=+$('#in-pr').value;
+ if(!(en||kn)||!(rs>0)||rs>100000){say('Need a name and a valid price.',1);return}
+ const id=(en||kn).toLowerCase(),c={id,en:en||kn,kn,unit:$('#in-un').value,rs,al:$('#in-al').value.split(',').map(x=>x.trim()).filter(Boolean)};
+ const i=S.cat.findIndex(x=>x.id===id);if(i>=0)S.cat[i]=c;else S.cat.push(c);buildItems();save();render();['in-en','in-kn','in-al','in-pr'].forEach(x=>$('#'+x).value='');say('Saved '+c.en)};
+['fm','fd','fmo','f1','f2'].forEach(x=>$('#'+x).onchange=render);
+$('#exp').onclick=()=>{try{const u=URL.createObjectURL(new Blob([JSON.stringify({bills:S.bills,dues:S.dues,settled:S.settled,cat:S.cat},null,1)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='sabzi-backup-'+ymd(new Date())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){say('Export failed.',1)}};
+$('#inst').onclick=async()=>{try{if(SR&&SR.install){const ok=await SR.install({langs:['kn-IN','en-IN'],processLocally:true});say(ok?'Offline voice installed.':'Offline voice not available for these languages.',!ok)}else say('This browser has no offline voice install – typing still works.',1)}catch(e){say('Offline install failed: '+e.message,1)}};
+
+/* ===== M17 Self-test ===== */
+$('#test').onclick=()=>{const T=[[["ಒಂದು ಕೆಜಿ ಟೊಮೇಟೊ"],"tomato",1000],[["onion half kg and 2 kg potato"],"onion",500],[["250 grams carrot"],"carrot",250],[["ಎರಡು ತೆಂಗಿನಕಾಯಿ"],"coconut",2],[["tamatar 2 kg"],"tomato",2000],[["bhindi 1 kg"],"ladies finger",1000],
+ [["2 kg tomato","no 3 kg tomato"],"tomato",3000],[["tomato 1 kg","tomato 1 kg"],"tomato",1000],[["tomato 1 kg","also tomato 1 kg"],"tomato",2000],[["ಇಪ್ಪತ್ತೈದು ಗ್ರಾಂ ಗಜ್ಜರಿ"],"carrot",25],
+ [["2 kg tomato 60 rupees per kg"],"tomato",2000,6000],[["ಇಪ್ಪತ್ತೈದು ರೂಪಾಯಿ ಟೊಮೇಟೊ ಎರಡು ಕೆಜಿ"],"tomato",2000,2500],[["tomato 2 kg onion 1 kg","tomato beda"],"onion",1000]];
+ const R=T.map(([sg,id,q,pr])=>{const a=analyse(sg),x=a.lines.find(y=>y.it.id===id);const ok=x&&x.q===q&&(pr==null||x.price===pr)&&a.lines.filter(y=>y.it.id===id).length===1&&(id!=='onion'||a.lines.length===1||sg.length==1);return(ok?'PASS ':'FAIL ')+sg.join(' | ')+' → '+(x?x.it.id+' '+x.q+(x.price?' @'+x.price:''):'none')});
+ const b=analyse(['3 kg onion','kammi maadi','90 rupees']);R.push((b.paid===9000&&b.bargain?'PASS':'FAIL')+' bargain → paid '+b.paid);
+ const nums=[['ippattu aidu',25],['innuru aivattu',250],['ondu nuru aivattu',150],['ಇಪ್ಪತ್ತೈದು',25],['ತೊಂಬತ್ತೊಂಬತ್ತು',99],['two hundred',200]].map(([t,v])=>{const r=readNum(toks(t),0).v;return(r===v?'PASS':'FAIL')+' number '+t+' = '+r});
+ const lp=ledgerParse('Ramesh 200 due'),lk=ledgerParse('ರಮೇಶ್ ಇನ್ನೂರು ಬಾಕಿ');R.push(...nums,(lp.name==='ramesh'&&lp.amt===20000&&lp.type==='due'?'PASS':'FAIL')+' ledger EN',(lk.amt===20000&&lk.type==='due'?'PASS':'FAIL')+' ledger KN');
+ $('#log').textContent=R.join('\n');$('#logd').open=true};
+try{const t=ymd(new Date());$('#fd').value=t;$('#fmo').value=t.slice(0,7);$('#f1').value=$('#f2').value=t;net();render()}catch(e){say('Init error: '+e.message,1)}
+</script>
+<script>
+/* PWA support: register the service worker on HTTPS or localhost. */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js")
+      .then(() => console.log("Sabzi Bill service worker registered."))
+      .catch((error) => console.error("Service worker registration failed:", error));
+  });
+}
+</script>
+</body></html>
